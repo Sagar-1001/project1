@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 function Profile() {
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+  
   const [userData, setUserData] = useState({
     name: '',
     email: '',
@@ -9,13 +11,22 @@ function Profile() {
     meetingsAttended: 0,
     meetingsCreated: 0
   });
+  const [recentMeetings, setRecentMeetings] = useState([]);
+  const [upcomingMeetings, setUpcomingMeetings] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Get user data from localStorage
+    fetchUserData();
+  }, []);
+
+  const fetchUserData = async () => {
     const storedUserData = localStorage.getItem('userData');
+    const token = localStorage.getItem('token');
+    
+    console.log('🔍 localStorage userData:', storedUserData);
+    console.log('🔍 localStorage token:', token);
     
     if (!storedUserData) {
       navigate('/');
@@ -25,21 +36,196 @@ function Profile() {
     try {
       const parsedUserData = JSON.parse(storedUserData);
       
-      // In a real application, we would fetch additional data from the server
-      // For now, we'll use the data from localStorage + some mock data
+      // Get user ID - try different possible fields
+      let userId = parsedUserData._id || parsedUserData.id || parsedUserData.userId;
+      
+      console.log('👤 Parsed user data:', parsedUserData);
+      console.log('👤 User ID from localStorage:', userId);
+      
+      // If we don't have userId, fetch from API
+      if (!userId && token) {
+        console.log('🔍 Fetching user ID from API...');
+        try {
+          const response = await fetch(`${API_URL}/api/users/me`, {
+            headers: {
+              'Authorization': `Bearer ${token}`
+            }
+          });
+          
+          if (response.ok) {
+            const data = await response.json();
+            console.log('✅ User data from API:', data);
+            userId = data._id || data.id || data.user?._id || data.user?.id;
+            console.log('👤 User ID from API:', userId);
+            
+            // Update localStorage with the user ID
+            const updatedUserData = { 
+              ...parsedUserData, 
+              _id: userId,
+              id: userId 
+            };
+            localStorage.setItem('userData', JSON.stringify(updatedUserData));
+          } else {
+            console.error('❌ Failed to fetch user from API:', response.status);
+          }
+        } catch (err) {
+          console.error('❌ Error fetching user from API:', err);
+        }
+      }
+      
+      // Set basic user data
       setUserData({
-        name: parsedUserData.name || 'User',
+        name: parsedUserData.name || parsedUserData.username || 'User',
         email: parsedUserData.email || 'user@example.com',
         joinDate: parsedUserData.joinDate || new Date().toLocaleDateString(),
-        meetingsAttended: 12, // Mock data
-        meetingsCreated: 3    // Mock data
+        meetingsAttended: 0,
+        meetingsCreated: 0
       });
+
+      // If no token, just show basic profile without meeting data
+      if (!token) {
+        console.log('⚠️ No token found - showing basic profile only');
+        setIsLoading(false);
+        return;
+      }
+      
+      if (!userId) {
+        console.log('⚠️ No userId found - showing basic profile only');
+        setIsLoading(false);
+        return;
+      }
+
+      // Fetch all user meetings from API
+      const meetingsResponse = await fetch(`${API_URL}/api/meetings/user/meetings`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (meetingsResponse.ok) {
+        const meetingsData = await meetingsResponse.json();
+        const allMeetings = meetingsData.meetings || [];
+        
+        console.log('📊 Total meetings from API:', allMeetings.length);
+        console.log('📊 User ID:', userId);
+        
+        // FIXED: Count meetings CREATED by user
+        const createdMeetings = allMeetings.filter(meeting => {
+          if (!meeting || !meeting.creator) return false;
+          const creatorId = meeting.creator._id || meeting.creator;
+          return creatorId.toString() === userId.toString();
+        });
+        
+        console.log('✅ Created meetings:', createdMeetings.length);
+        
+        // FIXED: Count meetings ATTENDED (user in participants but NOT creator)
+        const attendedMeetings = allMeetings.filter(meeting => {
+          if (!meeting || !meeting.creator || !meeting.participants) return false;
+          
+          const creatorId = meeting.creator._id || meeting.creator;
+          const isCreator = creatorId.toString() === userId.toString();
+          
+          // Check if user is in participants array
+          const isInParticipants = meeting.participants.some(p => {
+            if (!p || !p.userId) return false;
+            const participantId = p.userId._id || p.userId;
+            return participantId.toString() === userId.toString();
+          });
+          
+          // User attended if they're in participants AND they're NOT the creator
+          return isInParticipants && !isCreator;
+        });
+        
+        console.log('✅ Attended meetings:', attendedMeetings.length);
+        console.log('📋 Attended meeting details:', attendedMeetings.map(m => ({
+          title: m.title,
+          creator: m.creator._id || m.creator,
+          participants: m.participants.length
+        })));
+        
+        // Get recent meetings (last 5, sorted by date)
+        const recent = allMeetings
+          .filter(m => m && m.startTime)
+          .sort((a, b) => new Date(b.startTime) - new Date(a.startTime))
+          .slice(0, 5)
+          .map(m => {
+            const creatorId = m.creator?._id || m.creator;
+            const userIsCreator = creatorId?.toString() === userId.toString();
+            
+            return {
+              id: m._id,
+              title: m.title || 'Untitled Meeting',
+              date: new Date(m.startTime).toLocaleDateString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric'
+              }),
+              time: new Date(m.startTime).toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit'
+              }),
+              isCreator: userIsCreator,
+              roomType: m.roomType || 'public'
+            };
+          });
+        
+        setRecentMeetings(recent);
+        setUserData(prev => ({
+          ...prev,
+          meetingsCreated: createdMeetings.length,
+          meetingsAttended: attendedMeetings.length
+        }));
+      }
+
+      // Fetch upcoming scheduled meetings
+      const upcomingResponse = await fetch(`${API_URL}/api/meetings/upcoming`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (upcomingResponse.ok) {
+        const upcomingData = await upcomingResponse.json();
+        const upcoming = (upcomingData.meetings || []).slice(0, 3).map(m => ({
+          id: m._id,
+          meetingId: m.meetingId,
+          title: m.title,
+          scheduledAt: m.scheduledAt,
+          roomType: m.roomType,
+          status: m.status
+        }));
+        
+        setUpcomingMeetings(upcoming);
+      }
+
       setIsLoading(false);
     } catch (err) {
+      console.error('Error loading profile data:', err);
       setError('Error loading profile data');
       setIsLoading(false);
     }
-  }, [navigate]);
+  };
+
+  const handleJoinScheduledMeeting = (meetingId) => {
+    sessionStorage.setItem('isCreatingMeeting', 'true');
+    sessionStorage.setItem('joiningRoomId', meetingId);
+    navigate(`/room/${meetingId}`);
+  };
+
+  const formatTimeUntil = (scheduledAt) => {
+    const now = new Date();
+    const scheduled = new Date(scheduledAt);
+    const diffMs = scheduled - now;
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+
+    if (diffMins < 0) return 'Started';
+    if (diffMins < 60) return `in ${diffMins} min`;
+    if (diffHours < 24) return `in ${diffHours} hour${diffHours > 1 ? 's' : ''}`;
+    if (diffDays < 7) return `in ${diffDays} day${diffDays > 1 ? 's' : ''}`;
+    return scheduled.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
 
   if (isLoading) {
     return (
@@ -96,6 +282,53 @@ function Profile() {
                 <div className="text-gray-600">Meetings Attended</div>
               </div>
             </div>
+
+            {/* Upcoming Scheduled Meetings */}
+            {upcomingMeetings.length > 0 && (
+              <div className="mt-8">
+                <h2 className="text-xl font-semibold mb-4 text-gray-800">Upcoming Scheduled Meetings</h2>
+                
+                <div className="border rounded-lg overflow-hidden">
+                  <div className="divide-y">
+                    {upcomingMeetings.map((meeting) => (
+                      <div key={meeting.id} className="p-4 hover:bg-gray-50 transition-colors">
+                        <div className="flex justify-between items-start">
+                          <div className="flex-1">
+                            <h3 className="font-medium text-gray-800">{meeting.title}</h3>
+                            <p className="text-sm text-gray-500 mt-1">
+                              {formatTimeUntil(meeting.scheduledAt)} • {new Date(meeting.scheduledAt).toLocaleString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </p>
+                            <div className="flex items-center gap-2 mt-2">
+                              <span className={`px-2 py-1 text-xs rounded-full ${
+                                meeting.roomType === 'private' 
+                                  ? 'bg-purple-100 text-purple-700' 
+                                  : 'bg-blue-100 text-blue-700'
+                              }`}>
+                                {meeting.roomType === 'private' ? '🔒 Private' : '🌍 Public'}
+                              </span>
+                              <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">
+                                Scheduled
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handleJoinScheduledMeeting(meeting.meetingId)}
+                            className="ml-4 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 transition-colors"
+                          >
+                            Join
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             
             {/* Account settings preview */}
             <div className="mt-8">
@@ -114,37 +347,48 @@ function Profile() {
               </div>
             </div>
             
-            {/* Recent activity preview */}
+            {/* Recent activity */}
             <div className="mt-8">
               <h2 className="text-xl font-semibold mb-4 text-gray-800">Recent Meetings</h2>
               
-              <div className="border rounded-lg overflow-hidden">
-                <div className="divide-y">
-                  <div className="p-4 flex justify-between items-center">
-                    <div>
-                      <h3 className="font-medium text-gray-800">Weekly Team Standup</h3>
-                      <p className="text-sm text-gray-500">Yesterday at 9:00 AM</p>
-                    </div>
-                    <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">Hosted</span>
-                  </div>
-                  
-                  <div className="p-4 flex justify-between items-center">
-                    <div>
-                      <h3 className="font-medium text-gray-800">Product Review</h3>
-                      <p className="text-sm text-gray-500">July 15, 2023 at 2:30 PM</p>
-                    </div>
-                    <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded-full">Joined</span>
-                  </div>
-                  
-                  <div className="p-4 flex justify-between items-center">
-                    <div>
-                      <h3 className="font-medium text-gray-800">Client Presentation</h3>
-                      <p className="text-sm text-gray-500">July 10, 2023 at 11:00 AM</p>
-                    </div>
-                    <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">Hosted</span>
+              {recentMeetings.length === 0 ? (
+                <div className="border rounded-lg p-8 text-center text-gray-500">
+                  <p>No recent meetings yet</p>
+                  <button 
+                    onClick={() => navigate('/')}
+                    className="mt-4 px-6 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors"
+                  >
+                    Create Your First Meeting
+                  </button>
+                </div>
+              ) : (
+                <div className="border rounded-lg overflow-hidden">
+                  <div className="divide-y">
+                    {recentMeetings.map((meeting) => (
+                      <div key={meeting.id} className="p-4 flex justify-between items-center hover:bg-gray-50 transition-colors">
+                        <div>
+                          <h3 className="font-medium text-gray-800">{meeting.title}</h3>
+                          <p className="text-sm text-gray-500">{meeting.date} at {meeting.time}</p>
+                          <span className={`inline-block mt-1 px-2 py-1 text-xs rounded-full ${
+                            meeting.roomType === 'private' 
+                              ? 'bg-purple-100 text-purple-700' 
+                              : 'bg-blue-100 text-blue-700'
+                          }`}>
+                            {meeting.roomType === 'private' ? '🔒 Private' : '🌍 Public'}
+                          </span>
+                        </div>
+                        <span className={`px-2 py-1 text-xs rounded-full ${
+                          meeting.isCreator 
+                            ? 'bg-green-100 text-green-800' 
+                            : 'bg-blue-100 text-blue-800'
+                        }`}>
+                          {meeting.isCreator ? 'Hosted' : 'Joined'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -153,4 +397,4 @@ function Profile() {
   );
 }
 
-export default Profile; 
+export default Profile;

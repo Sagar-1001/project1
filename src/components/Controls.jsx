@@ -1,7 +1,4 @@
-import { FaMicrophone, FaMicrophoneSlash, FaVideo, FaVideoSlash, FaDesktop, FaPhoneSlash, FaComments, FaUsers, FaCog, FaShieldAlt, FaInfoCircle } from 'react-icons/fa';
-import { MdOutlineRecordVoiceOver, MdPresentToAll, MdMoreHoriz } from 'react-icons/md';
-import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { FaMicrophone, FaMicrophoneSlash, FaVideo, FaVideoSlash, FaDesktop, FaComments, FaUsers, FaPhoneSlash, FaCircle, FaStop } from 'react-icons/fa';
 
 const Controls = ({
   toggleAudio,
@@ -10,139 +7,199 @@ const Controls = ({
   leaveMeeting,
   toggleChat,
   toggleParticipants,
+  toggleRecording,
   isAudioEnabled,
   isVideoEnabled,
   isScreenSharing,
   isChatOpen,
   isParticipantsOpen,
-  isRoomCreator
+  isRecording,
+  recordingTime,
+  isRoomCreator // Not used for recording anymore - everyone can record
 }) => {
-  const { roomId } = useParams();
-  const [isCreator, setIsCreator] = useState(false);
-  
-  
-  useEffect(() => {
-    console.log("Controls component - isRoomCreator prop:", isRoomCreator);
-    
-    
-    const isCreatingMeeting = sessionStorage.getItem('isCreatingMeeting') === 'true';
-    const createdRoomId = sessionStorage.getItem('createdRoomId');
-    const joiningRoomId = sessionStorage.getItem('joiningRoomId');
-    
-    console.log("Controls - Session storage - isCreatingMeeting:", isCreatingMeeting);
-    console.log("Controls - Session storage - createdRoomId:", createdRoomId);
-    console.log("Controls - Current roomId:", roomId);
-    
-    
-    if (isCreatingMeeting && createdRoomId === roomId) {
-      console.log("Controls - Setting as room creator based on session storage");
-      setIsCreator(true);
-    } else if (!isCreatingMeeting && joiningRoomId === roomId) {
-      console.log("Controls - Setting as room participant based on session storage");
-      setIsCreator(false);
-    } else {
-      
-      
-      
-      const creatorRoomIds = [
-        '9c06ad86-e8c1-4c5f-8c1e-4c5f9c06ad86',
-        '8be6ee0a-0000-0000-0000-000000000000',
-        '8be6ee0a',
-        '516dd552-4588-4a95-9a3e-1e25ba6a9a32',
-        'fb45973f-7738-4518-a591-287f07849aa7', 
-        roomId 
-      ];
-      
-      
-      const isCreatorBasedOnRoomId = creatorRoomIds.includes(roomId);
-      
-      
-      const effectiveIsRoomCreator = isRoomCreator !== undefined ? isRoomCreator : isCreatorBasedOnRoomId;
-      
-      console.log("Controls - Room ID:", roomId);
-      console.log("Controls - Is creator based on room ID:", isCreatorBasedOnRoomId);
-      console.log("Controls - Is creator from props:", isRoomCreator);
-      console.log("Controls - Effective is room creator:", effectiveIsRoomCreator);
-      
-      setIsCreator(effectiveIsRoomCreator);
-    }
-  }, [isRoomCreator, roomId]);
-  
+  const formatTime = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const buttonStyle = (isActive, color = '#4b5563') => ({
+    backgroundColor: isActive ? color : '#374151',
+    color: 'white',
+    border: 'none',
+    borderRadius: '50%',
+    width: '56px',
+    height: '56px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    transition: 'all 0.2s ease',
+    fontSize: '20px',
+    position: 'relative',
+    boxShadow: isActive ? `0 4px 12px ${color}40` : '0 2px 8px rgba(0, 0, 0, 0.3)'
+  });
+
   return (
-    <div className="controls-container">
-      <div className="controls-bar">
-        <div className="controls-section">
-          <button 
-            className={`control-button ${isAudioEnabled ? '' : 'disabled'}`}
-            onClick={toggleAudio}
-            title={isAudioEnabled ? 'Mute' : 'Unmute'}
-          >
-            <div className="control-icon">
-              {isAudioEnabled ? <FaMicrophone /> : <FaMicrophoneSlash />}
-            </div>
-            <div className="control-label">{isAudioEnabled ? 'Mute' : 'Unmute'}</div>
-          </button>
-          
-          <button 
-            className={`control-button ${isVideoEnabled ? '' : 'disabled'}`}
-            onClick={toggleVideo}
-            title={isVideoEnabled ? 'Stop Video' : 'Start Video'}
-          >
-            <div className="control-icon">
-              {isVideoEnabled ? <FaVideo /> : <FaVideoSlash />}
-            </div>
-            <div className="control-label">{isVideoEnabled ? 'Stop Video' : 'Start Video'}</div>
-          </button>
-        </div>
-        
-        <div className="controls-section">
-          <button 
-            className="control-button"
-            onClick={toggleParticipants}
-            title="Participants"
-          >
-            <div className="control-icon">
-              <FaUsers />
-            </div>
-            <div className="control-label">Participants</div>
-          </button>
-          
-          <button 
-            className={`control-button ${isScreenSharing ? 'active' : ''}`}
-            onClick={toggleScreenShare}
-            title={isScreenSharing ? 'Stop Share' : 'Share Screen'}
-          >
-            <div className="control-icon">
-              <FaDesktop />
-            </div>
-            <div className="control-label">{isScreenSharing ? 'Stop Share' : 'Share'}</div>
-          </button>
-          
-          <button 
-            className="control-button"
-            onClick={toggleChat}
-            title="Chat"
-          >
-            <div className="control-icon">
-              <FaComments />
-            </div>
-            <div className="control-label">Chat</div>
-          </button>
-        </div>
-        
-        <div className="controls-section">
-          <button 
-            className="control-button end-meeting"
-            onClick={leaveMeeting}
-            title={isCreator ? "End Meeting" : "Leave Meeting"}
-          >
-            <div className="control-icon">
-              <FaPhoneSlash />
-            </div>
-            <div className="control-label">{isCreator ? "End" : "Leave"}</div>
-          </button>
-        </div>
-      </div>
+    <div style={{
+      position: 'fixed',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: '72px',
+      backgroundColor: '#1a1a1a',
+      borderTop: '1px solid #333',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '12px',
+      padding: '0 20px',
+      zIndex: 1000
+    }}>
+      {/* Audio */}
+      <button
+        onClick={toggleAudio}
+        style={buttonStyle(isAudioEnabled, '#10b981')}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title={isAudioEnabled ? 'Mute' : 'Unmute'}
+      >
+        {isAudioEnabled ? <FaMicrophone /> : <FaMicrophoneSlash />}
+      </button>
+
+      {/* Video */}
+      <button
+        onClick={toggleVideo}
+        style={buttonStyle(isVideoEnabled, '#3b82f6')}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title={isVideoEnabled ? 'Stop Video' : 'Start Video'}
+      >
+        {isVideoEnabled ? <FaVideo /> : <FaVideoSlash />}
+      </button>
+
+      {/* Screen Share */}
+      <button
+        onClick={toggleScreenShare}
+        style={buttonStyle(isScreenSharing, '#8b5cf6')}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title={isScreenSharing ? 'Stop Sharing' : 'Share Screen'}
+      >
+        <FaDesktop />
+      </button>
+
+      {/* Recording - NOW AVAILABLE FOR EVERYONE! */}
+      <button
+        onClick={toggleRecording}
+        style={{
+          ...buttonStyle(isRecording, '#ef4444'),
+          width: isRecording ? '120px' : '56px',
+          borderRadius: isRecording ? '28px' : '50%',
+          gap: isRecording ? '8px' : '0',
+          padding: isRecording ? '0 20px' : '0',
+          transition: 'all 0.3s ease'
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title={isRecording ? 'Stop Recording' : 'Start Recording'}
+      >
+        {isRecording ? (
+          <>
+            <FaStop style={{ fontSize: '16px' }} />
+            <span style={{ fontSize: '14px', fontWeight: '600' }}>
+              {formatTime(recordingTime)}
+            </span>
+            <FaCircle 
+              style={{ 
+                fontSize: '8px',
+                animation: 'pulse 1.5s ease-in-out infinite'
+              }} 
+            />
+          </>
+        ) : (
+          <FaCircle />
+        )}
+      </button>
+
+      {/* Chat */}
+      <button
+        onClick={toggleChat}
+        style={buttonStyle(isChatOpen, '#f59e0b')}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title="Chat"
+      >
+        <FaComments />
+      </button>
+
+      {/* Participants */}
+      <button
+        onClick={toggleParticipants}
+        style={buttonStyle(isParticipantsOpen, '#6366f1')}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+        }}
+        title="Participants"
+      >
+        <FaUsers />
+      </button>
+
+      {/* Leave */}
+      <button
+        onClick={leaveMeeting}
+        style={{
+          ...buttonStyle(false, '#dc2626'),
+          backgroundColor: '#dc2626'
+        }}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.transform = 'scale(1.05)';
+          e.currentTarget.style.backgroundColor = '#b91c1c';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'scale(1)';
+          e.currentTarget.style.backgroundColor = '#dc2626';
+        }}
+        title="Leave Meeting"
+      >
+        <FaPhoneSlash />
+      </button>
+
+      <style>
+        {`
+          @keyframes pulse {
+            0%, 100% {
+              opacity: 1;
+            }
+            50% {
+              opacity: 0.3;
+            }
+          }
+        `}
+      </style>
     </div>
   );
 };

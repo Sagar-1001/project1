@@ -25,7 +25,6 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
   const locomotiveScrollRef = useRef(null);
   const heroSectionRef = useRef(null);
   
-  // ADD THIS: Ref for ScheduledMeetings component
   const scheduledMeetingsRef = useRef(null);
 
   useEffect(() => {
@@ -112,57 +111,82 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
     });
   }, []);
 
-  const validateAndJoinMeeting = async () => {
-    setJoinError('');
+ 
+
+const validateAndJoinMeeting = async () => {
+  setJoinError('');
+  
+  if (!meetingCode.trim()) {
+    setJoinError('Please enter a meeting code');
+    return;
+  }
+  
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRegex.test(meetingCode.trim())) {
+    setJoinError('Invalid meeting code. Please check and try again.');
+    return;
+  }
+  
+  try {
+    const token = localStorage.getItem('token');
+    let shouldProceed = true;
+    let meetingRoomType = 'public'; // Default
     
-    if (!meetingCode.trim()) {
-      setJoinError('Please enter a meeting code');
-      return;
-    }
-    
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(meetingCode.trim())) {
-      setJoinError('Invalid meeting code. Please check and try again.');
-      return;
-    }
-    
-    try {
-      const token = localStorage.getItem('token');
-      let shouldProceed = true;
-      
-      if (token) {
-        try {
-          const response = await fetch(`${API_URL}/api/meetings/${meetingCode.trim()}/join`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          
-          const data = await response.json();
-          
-          if (!response.ok && response.status === 404) {
-            console.log("Meeting not found in database, but proceeding with valid UUID");
-          } else if (!response.ok) {
-            setJoinError(data.message || 'Failed to join meeting');
-            shouldProceed = false;
+    if (token) {
+      try {
+        // FIXED: Fetch meeting details to get roomType BEFORE joining
+        console.log('🔍 Fetching meeting details to check room type...');
+        const detailsResponse = await fetch(`${API_URL}/api/meetings/${meetingCode.trim()}`, {
+          headers: {
+            'Authorization': `Bearer ${token}`
           }
-        } catch (error) {
-          console.error("Error joining meeting via API:", error);
+        });
+        
+        if (detailsResponse.ok) {
+          const detailsData = await detailsResponse.json();
+          meetingRoomType = detailsData.meeting?.roomType || 'public';
+          console.log(`✅ Meeting found - Room Type: ${meetingRoomType}`);
+        } else {
+          console.log('⚠️ Meeting not found in database, using default: public');
         }
+        
+        // Now join the meeting
+        const response = await fetch(`${API_URL}/api/meetings/${meetingCode.trim()}/join`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        
+        const data = await response.json();
+        
+        if (!response.ok && response.status === 404) {
+          console.log("Meeting not found in database, but proceeding with valid UUID");
+        } else if (!response.ok) {
+          setJoinError(data.message || 'Failed to join meeting');
+          shouldProceed = false;
+        }
+      } catch (error) {
+        console.error("Error joining meeting via API:", error);
       }
-      
-      if (shouldProceed) {
-        sessionStorage.setItem('isCreatingMeeting', 'false');
-        sessionStorage.setItem('joiningRoomId', meetingCode.trim());
-        navigate(`/room/${meetingCode.trim()}`);
-      }
-    } catch (error) {
-      console.error('Error joining meeting:', error);
-      setJoinError('Server error. Please try again later.');
     }
-  };
+    
+    if (shouldProceed) {
+      // FIXED: Store the correct roomType from database
+      sessionStorage.setItem('isCreatingMeeting', 'false');
+      sessionStorage.setItem('joiningRoomId', meetingCode.trim());
+      sessionStorage.setItem('roomType', meetingRoomType); // Use fetched roomType
+      
+      console.log(`📋 Joining with roomType: ${meetingRoomType}`);
+      
+      navigate(`/room/${meetingCode.trim()}`);
+    }
+  } catch (error) {
+    console.error('Error joining meeting:', error);
+    setJoinError('Server error. Please try again later.');
+  }
+};
 
   const handleCreateMeeting = () => {
     if (!isLoggedIn) {
@@ -182,16 +206,14 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
     setShowScheduleModal(true);
   };
 
-  // ADD THIS: Callback to refresh meetings after scheduling
   const handleScheduleSuccess = (meeting) => {
     console.log('Meeting scheduled successfully:', meeting);
-    // Refresh the scheduled meetings list
     if (scheduledMeetingsRef.current) {
       scheduledMeetingsRef.current.refresh();
     }
   };
 
-  // FIX: Handle joining scheduled meetings with proper room type detection
+  // SOLUTION 1: Use existing /join endpoint to check if user is creator - WITH DEBUG LOGGING
   const handleJoinScheduledMeeting = async (meetingId) => {
     try {
       const token = localStorage.getItem('token');
@@ -201,9 +223,12 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
         return;
       }
 
-      console.log('📋 Fetching meeting details for:', meetingId);
+      console.log('========================================');
+      console.log('📋 START: Fetching meeting details');
+      console.log('   Meeting ID:', meetingId);
+      console.log('========================================');
 
-      // First, fetch the meeting details to check room type
+      // Fetch meeting details
       const response = await fetch(`${API_URL}/api/meetings/${meetingId}`, {
         headers: {
           'Authorization': `Bearer ${token}`
@@ -212,6 +237,7 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
 
       if (!response.ok) {
         const data = await response.json();
+        console.error('❌ Failed to fetch meeting:', data);
         alert(data.message || 'Failed to fetch meeting details');
         return;
       }
@@ -219,69 +245,130 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
       const data = await response.json();
       const meeting = data.meeting;
 
-      console.log('✅ Meeting details:', {
-        title: meeting.title,
-        roomType: meeting.roomType,
-        status: meeting.status
-      });
+      console.log('========================================');
+      console.log('✅ GOT MEETING DETAILS:');
+      console.log('   Title:', meeting.title);
+      console.log('   Room Type:', meeting.roomType);
+      console.log('   Meeting ID:', meeting.meetingId);
+      console.log('   Creator:', meeting.creator);
+      console.log('========================================');
 
-      // Store the room type in sessionStorage so the Room component knows
-      sessionStorage.setItem('isCreatingMeeting', 'false');
+      // Call join endpoint to check if user is creator
+      let isCreator = false;
+      
+      console.log('📞 Calling JOIN endpoint to check creator status...');
+      
+      try {
+        const joinResponse = await fetch(`${API_URL}/api/meetings/${meetingId}/join`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          }
+        });
+
+        console.log('   Join response status:', joinResponse.status);
+
+        if (joinResponse.ok) {
+          const joinData = await joinResponse.json();
+          console.log('   Join response data:', joinData);
+          isCreator = joinData.meeting?.isCreator || false;
+          console.log('   Is Creator:', isCreator);
+        } else {
+          console.error('   Join response failed');
+        }
+      } catch (err) {
+        console.error('❌ Error calling join endpoint:', err);
+      }
+
+      console.log('========================================');
+      console.log('💾 STORING IN SESSION STORAGE:');
+      console.log('   isCreatingMeeting:', isCreator.toString());
+      console.log('   roomType:', meeting.roomType);
+      console.log('   meetingId:', meetingId);
+      console.log('========================================');
+
+      // Store in sessionStorage
+      sessionStorage.setItem('isCreatingMeeting', isCreator.toString());
       sessionStorage.setItem('joiningRoomId', meetingId);
       sessionStorage.setItem('roomType', meeting.roomType || 'public');
       
-      console.log('🚀 Navigating to room with type:', meeting.roomType);
+      // Verify it was stored
+      console.log('========================================');
+      console.log('✅ VERIFICATION - Reading from sessionStorage:');
+      console.log('   isCreatingMeeting:', sessionStorage.getItem('isCreatingMeeting'));
+      console.log('   roomType:', sessionStorage.getItem('roomType'));
+      console.log('   meetingId:', sessionStorage.getItem('joiningRoomId'));
+      console.log('========================================');
+      
+      console.log('🚀 Navigating to room:', `/room/${meetingId}`);
       
       // Navigate to the room
       navigate(`/room/${meetingId}`);
       
     } catch (error) {
-      console.error('❌ Error joining scheduled meeting:', error);
+      console.error('========================================');
+      console.error('❌ FATAL ERROR:', error);
+      console.error('========================================');
       alert('Failed to join meeting. Please try again.');
     }
   };
 
-  const createMeetingWithType = async (selectedRoomType) => {
-    const newRoomId = uuidv4();
+ const createMeetingWithType = async (selectedRoomType) => {
+  const newRoomId = uuidv4();
+  
+  try {
+    const token = localStorage.getItem('token');
     
-    try {
-      const token = localStorage.getItem('token');
+    if (token) {
+      // FIXED: Always save instant meetings to MongoDB
+      console.log('💾 Saving instant meeting to MongoDB...');
+      const response = await fetch(`${API_URL}/api/meetings/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          title: `Meeting by ${userName || 'User'}`,
+          description: 'Video conference meeting',
+          roomType: selectedRoomType,
+          settings: {
+            allowChat: true,
+            allowScreenShare: true,
+            muteParticipantsOnEntry: false
+          }
+        })
+      });
       
-      if (token) {
-        const response = await fetch(`${API_URL}/api/meetings/create`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            title: `Meeting by ${userName || 'User'}`,
-            description: 'Video conference meeting',
-            meetingId: newRoomId,
-            roomType: selectedRoomType,
-            settings: {
-              allowChat: true,
-              allowScreenShare: true,
-              muteParticipantsOnEntry: false
-            }
-          })
-        });
+      if (response.ok) {
+        const data = await response.json();
+        const meetingId = data.meeting.meetingId;
+        console.log('✅ Instant meeting saved to MongoDB:', meetingId);
         
-        if (response.ok) {
-          console.log('Meeting created successfully');
-        }
+        // Use the meetingId from database instead of local UUID
+        sessionStorage.setItem('isCreatingMeeting', 'true');
+        sessionStorage.setItem('createdRoomId', meetingId);
+        sessionStorage.setItem('roomType', selectedRoomType);
+        
+        navigate(`/room/${meetingId}`);
+        return;
+      } else {
+        console.error('❌ Failed to save meeting to MongoDB');
       }
-    } catch (error) {
-      console.error('Error creating meeting:', error);
     }
-    
-    sessionStorage.setItem('isCreatingMeeting', 'true');
-    sessionStorage.setItem('createdRoomId', newRoomId);
-    sessionStorage.setItem('roomType', selectedRoomType);
-    
-    navigate(`/room/${newRoomId}`);
-  };
-
+  } catch (error) {
+    console.error('❌ Error creating meeting:', error);
+  }
+  
+  // Fallback: if not logged in or API failed, use local UUID
+  console.log('⚠️ Using fallback: local UUID (guest user or API failed)');
+  sessionStorage.setItem('isCreatingMeeting', 'true');
+  sessionStorage.setItem('createdRoomId', newRoomId);
+  sessionStorage.setItem('roomType', selectedRoomType);
+  
+  navigate(`/room/${newRoomId}`);
+};
   return (
     <div className="relative overflow-x-hidden" 
          ref={containerRef} 
@@ -402,7 +489,6 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
         </div>
       </div>
 
-      {/* UPDATED: Added ref and onJoinMeeting callback */}
       <ScheduledMeetings 
         ref={scheduledMeetingsRef}
         isLoggedIn={isLoggedIn}
@@ -615,7 +701,6 @@ const Home = ({ userName, setUserName, isLoggedIn }) => {
         </div>
       )}
 
-      {/* UPDATED: Added onScheduleSuccess callback */}
       <ScheduleMeetingModal 
         isOpen={showScheduleModal}
         onClose={() => setShowScheduleModal(false)}

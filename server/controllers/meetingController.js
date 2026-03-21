@@ -4,8 +4,10 @@ import { v4 as uuidv4 } from 'uuid';
 
 export const createMeeting = async (req, res) => {
   try {
-    const { title, description, settings } = req.body;
+    const { title, description, roomType, settings } = req.body;
     const userId = req.user._id;
+    
+    console.log('📝 Creating meeting with roomType:', roomType);
     
     const meetingId = uuidv4();
     
@@ -14,14 +16,14 @@ export const createMeeting = async (req, res) => {
       title,
       description,
       creator: userId,
+      roomType: roomType || 'public',  // FIXED: Add roomType
       settings: settings || {},
-      participants: [{
-        userId,
-        username: req.user.username,
-      }]
+      participants: []  // FIXED: Don't add creator to participants
     });
     
     await newMeeting.save();
+    
+    console.log('✅ Meeting saved to DB with roomType:', newMeeting.roomType);
     
     await User.findByIdAndUpdate(
       userId,
@@ -35,6 +37,7 @@ export const createMeeting = async (req, res) => {
         meetingId: newMeeting.meetingId,
         title: newMeeting.title,
         description: newMeeting.description,
+        roomType: newMeeting.roomType,
         startTime: newMeeting.startTime,
         settings: newMeeting.settings
       }
@@ -71,10 +74,7 @@ export const scheduleMeeting = async (req, res) => {
       scheduledAt: scheduledDate,
       status: 'scheduled',
       settings: settings || {},
-      participants: [{
-        userId,
-        username: req.user.username,
-      }]
+      participants: []  // FIXED: Don't add creator to participants
     });
     
     await newMeeting.save();
@@ -179,6 +179,10 @@ export const joinMeeting = async (req, res) => {
     const { meetingId } = req.params;
     const userId = req.user._id;
     
+    console.log('📞 JOIN MEETING API called');
+    console.log('   Meeting ID:', meetingId);
+    console.log('   User ID:', userId);
+    
     const meeting = await Meeting.findOne({ meetingId });
     if (!meeting) {
       return res.status(404).json({ message: "Meeting not found" });
@@ -196,15 +200,27 @@ export const joinMeeting = async (req, res) => {
       return res.status(400).json({ message: "Meeting has ended" });
     }
     
-    const isParticipant = meeting.participants.some(
-      p => p.userId && p.userId.toString() === userId.toString()
-    );
+    // Check if user is the creator
+    const isCreator = meeting.creator.toString() === userId.toString();
+    console.log('   Is Creator:', isCreator);
     
-    if (!isParticipant) {
-      meeting.participants.push({
-        userId,
-        username: req.user.username
-      });
+    // CRITICAL FIX: Only add to participants if NOT the creator
+    if (!isCreator) {
+      const isParticipant = meeting.participants.some(
+        p => p.userId && p.userId.toString() === userId.toString()
+      );
+      
+      if (!isParticipant) {
+        meeting.participants.push({
+          userId,
+          username: req.user.username
+        });
+        console.log('   ✅ Added user to participants array');
+      } else {
+        console.log('   ℹ️ User already in participants');
+      }
+    } else {
+      console.log('   ℹ️ User is creator - not adding to participants');
     }
     
     if (meeting.isScheduled && meeting.status === 'scheduled') {
@@ -215,8 +231,6 @@ export const joinMeeting = async (req, res) => {
     }
     
     await meeting.save();
-    
-    const isCreator = meeting.creator.toString() === userId.toString();
     
     return res.status(200).json({
       message: "Joined meeting successfully",
